@@ -40,10 +40,12 @@ class EventRaw(BaseModel):
     @model_validator(mode="after")
     def flag_anomalies(self) -> "EventRaw":
         reasons = []
-        if self.battery < 0 or self.battery > 100:
-            reasons.append(f"battery out of range ({self.battery})")
+        if self.battery > 100:
+            battery = min(100, battery)
+        if self.battery < 0 :
+            battery = max(0)
         if self.status not in KNOWN_STATUSES:
-            reasons.append(f"unknown status '{self.status}'")
+            raise RejectEvent("unknown status")
         self._anomaly_reasons = reasons
         return self
 

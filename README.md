@@ -114,18 +114,33 @@ Complétez les sections suivantes avant de rendre le projet.
 ### Choix techniques
 
 > Expliquez vos principaux choix d'implémentation : stack, librairies, décisions d'architecture notables.
+Pour régler ces problèmes de valeurs dans la database, j'ai choisi d'utiliser de simple exception python (pas besoin de librairies), qu'on appellera pour éviter ce genre de situations.
+Si on a pas des données conforme, on ne la stocke pas !
+Plutot que de flagger les données (sans doute pour l'exercice), on va chercher à stopper l'opération, des fois qu'une donnée ne soit pas conforme et donc possiblement nocive.
+
+Autrement, il aurait été possible de revoir la conception de l'event et de faire en sorte de corriger les défauts (ceux qu'on arrive à voir).
+Exemple:  - Un statut inconnu deviendra un status par défaut OU engendrera une suppression de cette donnée
+          - Une valeur de batterie hors de 0 et 100 sera mise à 0 OU engendrera une suppression de cette donnée
+          - Une date arrivée après la date d'aujourd'hui sera remplacée par la date d'aujourd'hui OU engendrera une suppression de cette donnée. On veillera aussi à bien utiliser le bon formatage pour les dates, afin de ne pas se retrouver avec un mauvais format de date.
+
 
 ### Stratégie de scaling en production
 
 > Quels seraient les points de scaling de cette app si elle devait passer en production avec un volume de données 100x supérieur ?
+Afin de faire grandir cette application, il serait pertinant de retirer l'offset de la requete pour /events afin d'afficher tous les résultats possibles.
+L'instruction COUNT(*) OVER() semble assez couteuse si la base de donnée ait à grandir.
+J'ajoute que l'utilisation de SQlite est intéressante pour une application à une base de données de petite taille, mais il serait pertinant de passer vers PostgreSQL afin de gérer de potentielles connexion multiples.
 
 ### Question monitoring
 
 > Comment détecteriez-vous un problème de performance en production sur l'endpoint `/events` ?
-
+Comme énoncé plus haut, il faudra regarder au niveau du temps du sql, pour voir s'il n'est pas possible de tout optimiser en utilisant un index moins important, ou minimiser les COUNT(*). La technologie SQlite ne permet pas forcement un acces simultané aux données aussi bon que PostgreSQL.
 ### Axes d'amélioration
 
 > Donnez 3 axes d'amélioration de votre code si vous aviez 1 jour de plus.
+Revoir la requete du  /events
+Revoir la conception de Event, en général, pour éviter les jeux de données qui sont certes flaggés, mais pas rejetées
+Migrer vers une BDD Postgresql de façon à avoir une db plus scalable dans le temps
 
 ## Objectif du test
 
