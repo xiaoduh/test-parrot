@@ -1,88 +1,75 @@
-import asyncio
 import random
+import logging
+from datetime import datetime, timedelta
 import aiosqlite
-from datetime import datetime, timezone, timedelta
-from pathlib import Path
 
-DB_PATH = Path(__file__).parent.parent / "telemetry.db"
+logger = logging.getLogger(__name__)
 
-DEVICES = ["anafi", "bebop", "disco", "skycontroller"]
-VALID_STATUSES = ["flying", "landing", "idle", "takeoff"]
+DB_PATH = "telemetry.db"
 
-# Intentional traps for validation testing
-TRAP_EVENTS = [
-    {
-        "device": "anafi",
-        "status": "unknown",
-        "battery": 78,
-        "timestamp": "2026-01-01T09:00:00+00:00",
-    },
-    {
-        "device": "bebop",
-        "status": "idle",
-        "battery": -5,
-        "timestamp": "2026-01-03T08:00:00+00:00",
-    },
-    # Intentionally out-of-order timestamp (earlier than some already inserted)
-    {
-        "device": "anafi",
-        "status": "flying",
-        "battery": 100,
-        "timestamp": "2025-12-31T23:59:00+00:00",
-    },
-]
-
-CREATE_TABLE = """
-CREATE TABLE IF NOT EXISTS events (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    device    TEXT    NOT NULL,
-    status    TEXT    NOT NULL,
-    battery   INTEGER NOT NULL,
-    timestamp TEXT    NOT NULL
-);
-"""
-
-CREATE_INDEXES = [
-    "CREATE INDEX IF NOT EXISTS idx_device ON events (device);",
-    "CREATE INDEX IF NOT EXISTS idx_status ON events (status);",
-    "CREATE INDEX IF NOT EXISTS idx_timestamp ON events (timestamp);",
-    "CREATE INDEX IF NOT EXISTS idx_device_status ON events (device, status);",
-]
+DEVICES = ["drone-alpha", "drone-beta", "drone-gamma", "drone-delta"]
+STATUSES = ["idle", "flying", "charging", "error", "maintenance"]
 
 
-def _generate_seed(n: int = 10_000) -> list[dict]:
-    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    rows = []
-    for i in range(n):
-        offset_minutes = random.randint(0, 60 * 24 * 90)  # 90 days spread
-        ts = base + timedelta(minutes=offset_minutes)
-        rows.append(
-            {
-                "device": random.choice(DEVICES),
-                "status": random.choice(VALID_STATUSES),
-                "battery": random.randint(0, 100),
-                "timestamp": ts.isoformat(),
-            }
-        )
-    return rows
+async def get_db():
+    db = await aiosqlite.connect(DB_PATH)
+    db.row_factory = aiosqlite.Row
+    return db
 
 
-async def init_db() -> None:
+async def init_db():
     async with aiosqlite.connect(DB_PATH) as db:
-        await db.execute(CREATE_TABLE)
-        for idx_sql in CREATE_INDEXES:
-            await db.execute(idx_sql)
+        db.row_factory = aiosqlite.Row
 
-        cursor = await db.execute("SELECT COUNT(*) FROM events")
-        (count,) = await cursor.fetchone()
-        if count == 0:
-            seed_rows = _generate_seed(10_000) + TRAP_EVENTS
-            await db.executemany(
-                "INSERT INTO events (device, status, battery, timestamp) VALUES (:device, :status, :battery, :timestamp)",
-                seed_rows,
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS events (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                device        TEXT    NOT NULL,
+                status        TEXT    NOT NULL,
+                battery_level REAL    NOT NULL,
+                timestamp     TEXT    NOT NULL,
+                latitude      REAL,
+                longitude     REAL,
+                is_anomaly    INTEGER NOT NULL DEFAULT 0
             )
+        """)
+
+        # Index sur les colonnes filtrées fréquemment
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_device    ON events(device)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_status    ON events(status)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_timestamp ON events(timestamp)")
+
+        count = (await db.execute_fetchall("SELECT COUNT(*) as c FROM events"))[0]["c"]
+        if count > 0:
+            return  # Déjà seedé
+
+        logger.info("Seeding database...")
+        now = datetime.utcnow()
+        batch = []
+
+        for _ in range(10_000):
+            ts = now - timedelta(minutes=random.randint(0, 525_600))
+            batch.append((
+                random.choice(DEVICES),
+                random.choice(STATUSES),
+                round(random.uniform(0, 100), 1),
+                ts.strftime("%Y-%m-%dT%H:%M:%S"),
+                round(random.uniform(48.0, 49.0), 6),
+                round(random.uniform(2.0, 3.0), 6),
+                0,
+            ))
+
+        # Les 3 pièges volontaires du sujet
+        batch += [
+            ("drone-alpha", "unknown", 72,  "2024-06-15T10:00:00", 48.8566, 2.3522, 1),  # status inconnu
+            ("drone-beta",  "flying",  -5,  "2024-06-15T11:00:00", 48.8600, 2.3550, 1),  # batterie négative
+            ("drone-gamma", "idle",    88,  "2025-12-31T23:59:00", 48.8700, 2.3600, 1),  # timestamp futur
+        ]
+
+        await db.executemany(
+            "INSERT INTO events (device, status, battery_level, timestamp, latitude, longitude, is_anomaly) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            batch,
+        )
         await db.commit()
-
-
-def get_db_path() -> Path:
-    return DB_PATH
+        logger.info("Seeded %d events", len(batch))
