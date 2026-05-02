@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { BatteryChart } from "./components/BatteryChart";
 import { EventFilters } from "./components/EventFilters";
 import { EventList } from "./components/EventList";
@@ -11,22 +11,19 @@ const AUTO_REFRESH_MS = 30_000;
 
 export default function App() {
   const [filters, setFilters] = useState<FiltersState>({ device: "", status: "" });
-  const [globalTick, setGlobalTick] = useState(0);
-  const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [lastRefresh, setLastRefresh] = useState(() => new Date());
 
-  const refresh = useCallback(() => {
-    setGlobalTick((t) => t + 1);
+  const triggerRefresh = useCallback(() => {
+    setRefreshKey((k) => k + 1);
     setLastRefresh(new Date());
   }, []);
 
-  // Auto-refresh every 30s
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Auto-refresh simplifié (sans ref inutile)
   useEffect(() => {
-    timerRef.current = setInterval(refresh, AUTO_REFRESH_MS);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [refresh]);
+    const interval = setInterval(triggerRefresh, AUTO_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [triggerRefresh]);
 
   const {
     data: eventsData,
@@ -39,17 +36,21 @@ export default function App() {
     refresh: refreshEvents,
   } = useEvents(filters);
 
-  const { data: statsData, chartData, loading: statsLoading, error: statsError } =
-    useStats(globalTick);
+  const {
+    data: statsData,
+    chartData,
+    loading: statsLoading,
+    error: statsError,
+  } = useStats(refreshKey);
 
-  // Propagate global tick to events too
+  // Sync refresh events avec le refresh global
   useEffect(() => {
     refreshEvents();
-  }, [globalTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [refreshKey, refreshEvents]);
 
   const handleSortToggle = useCallback(() => {
-    setSort(sort === "desc" ? "asc" : "desc");
-  }, [sort, setSort]);
+    setSort((prev) => (prev === "desc" ? "asc" : "desc"));
+  }, [setSort]);
 
   return (
     <div className="app">
@@ -58,11 +59,16 @@ export default function App() {
           <h1>Telemetry Dashboard</h1>
           <span className="subtitle">Drone Fleet Monitor</span>
         </div>
+
         <div className="header-right">
           <span className="last-refresh">
             Mis à jour : {lastRefresh.toLocaleTimeString("fr-FR")}
           </span>
-          <button className="btn-refresh" onClick={refresh} title="Forcer le rafraîchissement">
+          <button
+            className="btn-refresh"
+            onClick={triggerRefresh}
+            title="Forcer le rafraîchissement"
+          >
             ↺ Rafraîchir
           </button>
         </div>
@@ -70,13 +76,25 @@ export default function App() {
 
       <main className="app-main">
         <section className="top-section">
-          <StatsPanel data={statsData} loading={statsLoading} error={statsError} />
+          <StatsPanel
+            data={statsData}
+            loading={statsLoading}
+            error={statsError}
+          />
           <BatteryChart data={chartData} />
         </section>
 
         <section className="search-section">
           <h2>Événements</h2>
-          <EventFilters filters={filters} onChange={setFilters} />
+
+          <EventFilters
+            filters={filters}
+            onChange={(next) => {
+              setFilters(next);
+              setPage(0); // reset pagination quand filtre change (UX propre)
+            }}
+          />
+
           <EventList
             data={eventsData}
             loading={eventsLoading}
