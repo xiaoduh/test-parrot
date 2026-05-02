@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+/**
+ * Composant racine de l'application de tableau de bord de télémétrie.
+ *
+ * Gère l'interface utilisateur principale pour le monitoring de la flotte de drones,
+ * incluant l'affichage des statistiques agrégées, des graphiques de batterie et
+ * la liste détaillée des événements avec filtrage et pagination. Intègre la gestion
+ * du rafraîchissement automatique des données.
+ */
+
+import { useCallback, useEffect, useState } from "react";
 import { BatteryChart } from "./components/BatteryChart";
 import { EventFilters } from "./components/EventFilters";
 import { EventList } from "./components/EventList";
@@ -7,27 +16,48 @@ import { useEvents } from "./hooks/useEvents";
 import { useStats } from "./hooks/useStats";
 import type { FiltersState } from "./types";
 
+// Intervalle de rafraîchissement automatique des données (en millisecondes)
 const AUTO_REFRESH_MS = 30_000;
 
+/**
+ * Composant principal du tableau de bord de télémétrie.
+ *
+ * Orchestration de l'ensemble de l'interface avec gestion centralisée de l'état
+ * des filtres, de la pagination et du rafraîchissement. Coordonne les sous-composants
+ * pour l'affichage des statistiques, des graphiques et de la liste des événements.
+ *
+ * @returns Element React représentant le tableau de bord complet
+ */
 export default function App() {
+  // État des filtres appliqués à la liste des événements
   const [filters, setFilters] = useState<FiltersState>({ device: "", status: "" });
-  const [globalTick, setGlobalTick] = useState(0);
-  const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
+  
+  // Clé de rafraîchissement pour forcer la refonte des hooks de données
+  const [refreshKey, setRefreshKey] = useState(0);
+  
+  // Timestamp du dernier rafraîchissement pour affichage utilisateur
+  const [lastRefresh, setLastRefresh] = useState(() => new Date());
 
-  const refresh = useCallback(() => {
-    setGlobalTick((t) => t + 1);
+  /**
+   * Déclenche le rafraîchissement global des données.
+   * Met à jour la clé de rafraîchissement et enregistre l'heure.
+   */
+  const triggerRefresh = useCallback(() => {
+    setRefreshKey((k) => k + 1);
     setLastRefresh(new Date());
   }, []);
 
-  // Auto-refresh every 30s
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /**
+   * Configuration du rafraîchissement automatique périodique.
+   * Déclenche un rafraîchissement toutes les AUTO_REFRESH_MS millisecondes
+   * pour mantenir les données à jour en continu.
+   */
   useEffect(() => {
-    timerRef.current = setInterval(refresh, AUTO_REFRESH_MS);
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [refresh]);
+    const interval = setInterval(triggerRefresh, AUTO_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [triggerRefresh]);
 
+  // Récupération des données d'événements avec hooks métier
   const {
     data: eventsData,
     loading: eventsLoading,
@@ -39,44 +69,81 @@ export default function App() {
     refresh: refreshEvents,
   } = useEvents(filters);
 
-  const { data: statsData, chartData, loading: statsLoading, error: statsError } =
-    useStats(globalTick);
+  // Récupération des statistiques agrégées et données de graphiques
+  const {
+    data: statsData,
+    chartData,
+    loading: statsLoading,
+    error: statsError,
+  } = useStats(refreshKey);
 
-  // Propagate global tick to events too
+  /**
+   * Synchronisation du rafraîchissement des événements avec le rafraîchissement global.
+   * Assure que les événements sont mis à jour lorsque le trigger global est activé.
+   */
   useEffect(() => {
     refreshEvents();
-  }, [globalTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [refreshKey, refreshEvents]);
 
+  /**
+   * Bascule de l'ordre de tri chronologique.
+   * Alterne entre ascendant et descendant pour la liste des événements.
+   */
   const handleSortToggle = useCallback(() => {
-    setSort(sort === "desc" ? "asc" : "desc");
-  }, [sort, setSort]);
+    setSort((prev) => (prev === "desc" ? "asc" : "desc"));
+  }, [setSort]);
 
   return (
     <div className="app">
+      {/* En-tête de l'application avec titre et bouton de rafraîchissement */}
       <header className="app-header">
         <div className="header-left">
           <h1>Telemetry Dashboard</h1>
           <span className="subtitle">Drone Fleet Monitor</span>
         </div>
+
         <div className="header-right">
+          {/* Affichage de l'heure du dernier rafraîchissement */}
           <span className="last-refresh">
             Mis à jour : {lastRefresh.toLocaleTimeString("fr-FR")}
           </span>
-          <button className="btn-refresh" onClick={refresh} title="Forcer le rafraîchissement">
+          {/* Bouton de rafraîchissement manuel */}
+          <button
+            className="btn-refresh"
+            onClick={triggerRefresh}
+            title="Forcer le rafraîchissement immédiat des données"
+          >
             ↺ Rafraîchir
           </button>
         </div>
       </header>
 
       <main className="app-main">
+        {/* Section supérieure : statistiques globales et graphiques */}
         <section className="top-section">
-          <StatsPanel data={statsData} loading={statsLoading} error={statsError} />
+          <StatsPanel
+            data={statsData}
+            loading={statsLoading}
+            error={statsError}
+          />
           <BatteryChart data={chartData} />
         </section>
 
+        {/* Section de recherche : filtrage et liste paginée des événements */}
         <section className="search-section">
           <h2>Événements</h2>
-          <EventFilters filters={filters} onChange={setFilters} />
+
+          {/* Composant de filtrage avec réinitialisation de la pagination */}
+          <EventFilters
+            filters={filters}
+            onChange={(next) => {
+              setFilters(next);
+              // Réinitialisation de la pagination pour une expérience utilisateur cohérente
+              setPage(0);
+            }}
+          />
+
+          {/* Affichage de la liste paginée des événements avec tri interactif */}
           <EventList
             data={eventsData}
             loading={eventsLoading}
