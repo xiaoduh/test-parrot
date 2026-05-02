@@ -1,20 +1,32 @@
 import random
 import logging
 from datetime import datetime, timedelta
+from pathlib import Path
+from contextlib import asynccontextmanager
+
 import aiosqlite
 
 logger = logging.getLogger(__name__)
 
-DB_PATH = "telemetry.db"
+DB_PATH = Path(__file__).parent / "telemetry.db"
+
+
+def get_db_path() -> str:
+    return str(DB_PATH)
+
 
 DEVICES = ["drone-alpha", "drone-beta", "drone-gamma", "drone-delta"]
-STATUSES = ["idle", "flying", "charging", "error", "maintenance"]
+STATUSES = ["idle", "flying", "landing", "takeoff"]
 
 
+@asynccontextmanager
 async def get_db():
-    db = await aiosqlite.connect(DB_PATH)
+    db = await aiosqlite.connect(get_db_path())
     db.row_factory = aiosqlite.Row
-    return db
+    try:
+        yield db
+    finally:
+        await db.close()
 
 
 async def init_db():
@@ -34,16 +46,19 @@ async def init_db():
             )
         """)
 
-        # Index sur les colonnes filtrées fréquemment
-        await db.execute("CREATE INDEX IF NOT EXISTS idx_device    ON events(device)")
-        await db.execute("CREATE INDEX IF NOT EXISTS idx_status    ON events(status)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_device ON events(device)")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_status ON events(status)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_timestamp ON events(timestamp)")
 
-        count = (await db.execute_fetchall("SELECT COUNT(*) as c FROM events"))[0]["c"]
+        cursor = await db.execute("SELECT COUNT(*) as c FROM events")
+        row = await cursor.fetchone()
+        count = row["c"]
+
         if count > 0:
-            return  # Déjà seedé
+            return
 
         logger.info("Seeding database...")
+
         now = datetime.utcnow()
         batch = []
 
@@ -59,17 +74,19 @@ async def init_db():
                 0,
             ))
 
-        # Les 3 pièges volontaires du sujet
         batch += [
-            ("drone-alpha", "unknown", 72,  "2024-06-15T10:00:00", 48.8566, 2.3522, 1),  # status inconnu
-            ("drone-beta",  "flying",  -5,  "2024-06-15T11:00:00", 48.8600, 2.3550, 1),  # batterie négative
-            ("drone-gamma", "idle",    88,  "2025-12-31T23:59:00", 48.8700, 2.3600, 1),  # timestamp futur
+            ("drone-alpha", "unknown", 72, "2024-06-15T10:00:00", 48.8566, 2.3522, 1),
+            ("drone-beta", "flying", -5, "2024-06-15T11:00:00", 48.8600, 2.3550, 1),
+            ("drone-gamma", "idle", 88, "2025-12-31T23:59:00", 48.8700, 2.3600, 1),
         ]
 
         await db.executemany(
-            "INSERT INTO events (device, status, battery_level, timestamp, latitude, longitude, is_anomaly) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            """INSERT INTO events
+            (device, status, battery_level, timestamp, latitude, longitude, is_anomaly)
+            VALUES (?, ?, ?, ?, ?, ?, ?)""",
             batch,
         )
+
         await db.commit()
+
         logger.info("Seeded %d events", len(batch))
