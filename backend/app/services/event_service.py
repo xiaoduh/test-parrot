@@ -1,6 +1,6 @@
 from typing import Literal
 from fastapi import HTTPException
-from app.models.event import EventListResponse, EventRaw, StatsOut, ByStatusEntry
+from app.models.event import EventListResponse, EventRaw, StatsOut, StatusCount
 from app.repositories import event_repo
 
 MAX_LIMIT = 100
