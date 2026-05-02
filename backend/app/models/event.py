@@ -1,6 +1,6 @@
 from datetime import datetime
-from typing import Any, Optional
-
+from typing import Optional
+from typing import Any
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 KNOWN_STATUSES = {"flying", "landing", "idle", "takeoff"}
@@ -19,10 +19,7 @@ class EventOut(BaseModel):
 
 
 class EventRaw(BaseModel):
-    """
-    Internal model (DB layer).
-    Responsible for detecting anomalies but NOT rejecting data.
-    """
+    """Used internally when reading rows from SQLite — validates and flags anomalies."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -32,41 +29,35 @@ class EventRaw(BaseModel):
     battery: int
     timestamp: datetime
 
-    _anomaly_reasons: list[str] = []
-
     @field_validator("battery", mode="before")
     @classmethod
-    def normalize_battery(cls, v: Any) -> int:
-        return int(v)
+    def battery_range(cls, v: Any) -> int:
+        val = int(v)
+        if val < 0 or val > 100:
+            # We don't raise here — we tag the anomaly in model_validator
+            pass
+        return val
 
     @model_validator(mode="after")
-    def detect_anomalies(self) -> "EventRaw":
-        reasons: list[str] = []
-
-        # Battery anomalies
-        if self.battery < 0:
-            reasons.append(f"battery negative ({self.battery})")
-        elif self.battery > 100:
-            reasons.append(f"battery above 100 ({self.battery})")
-
-        # Status anomalies
+    def flag_anomalies(self) -> "EventRaw":
+        reasons = []
+        if self.battery < 0 or self.battery > 100:
+            reasons.append(f"battery out of range ({self.battery})")
         if self.status not in KNOWN_STATUSES:
             reasons.append(f"unknown status '{self.status}'")
-
         self._anomaly_reasons = reasons
         return self
 
     def to_out(self) -> EventOut:
+        reasons = getattr(self, "_anomaly_reasons", [])
         return EventOut(
             id=self.id,
             device=self.device,
             status=self.status,
             battery=self.battery,
             timestamp=self.timestamp,
-            is_anomaly=bool(self._anomaly_reasons),
-            anomaly_reason="; ".join(self._anomaly_reasons)
-            if self._anomaly_reasons
-            else None,
+            is_anomaly=bool(reasons),
+            anomaly_reason="; ".join(reasons) if reasons else None,
         )
 
 
