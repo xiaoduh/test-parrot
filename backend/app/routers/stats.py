@@ -1,8 +1,10 @@
 """
-Statistics router module.
+Module de gestion des statistiques de télémétrie.
 
-Handles HTTP endpoints for retrieving aggregated statistics
-about events, including battery metrics and status distributions.
+Ce module expose les endpoints de récupération des statistiques agrégées
+relatives aux événements collectés par le système de télémétrie, incluant
+les métriques de batterie, les distributions de statut et les analyses
+temporelles des données.
 """
 
 import json
@@ -14,50 +16,55 @@ from fastapi import APIRouter, HTTPException, Response
 from app.models.event import StatsOut
 from app.services import event_service
 
-# Module logger
+# Configuration du logger pour le module
 logger = logging.getLogger("telemetry.stats")
 
-# Router setup
+# Configuration du routeur FastAPI
 router = APIRouter(prefix="/api", tags=["statistics"])
 
 
 @router.get("/stats", response_model=StatsOut, status_code=200)
 async def get_stats(response: Response) -> StatsOut:
     """
-    Retrieve aggregated statistics for all events.
+    Endpoint de récupération des statistiques agrégées de télémétrie.
     
-    Computes and returns metrics such as total event count,
-    average battery level, and status distributions.
+    Effectue le calcul et la compilation des métriques globales du système,
+    incluant le nombre total d'événements, les niveaux moyens de batterie,
+    les distributions de statut et d'autres indicateurs clés de performance.
     
     Args:
-        response: Response object to set headers
+        response: Objet de réponse FastAPI pour ajouter les en-têtes personnalisés
         
     Returns:
-        StatsOut containing aggregated event statistics
+        StatsOut: Objet contenant toutes les statistiques agrégées disponibles
         
     Raises:
-        HTTPException: If service encounters an error during computation
+        HTTPException: En cas d'erreur lors du calcul des statistiques
     """
     try:
+        # Enregistrement du temps de démarrage pour le calcul de performance
         start_time = time.perf_counter()
         
-        # Retrieve statistics from service
+        # Récupération des statistiques via le service métier
         result = await event_service.get_stats()
         
-        # Calculate elapsed time
+        # Calcul du temps écoulé en millisecondes
         elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
         response.headers["X-Response-Time"] = f"{elapsed_ms}ms"
         
-        # Log request with structured metrics
+        # Enregistrement structuré des métriques de la requête
         logger.info(
             json.dumps(
                 {
-                    "endpoint": "GET /stats",
+                    "action": "get_stats",
+                    "endpoint": "GET /api/stats",
                     "metrics": {
-                        "total_events": result.total,
-                        "avg_battery": result.avg_battery,
-                        "status_count": len(result.by_status),
-                        "elapsed_ms": elapsed_ms,
+                        "total_events_count": result.total,
+                        "average_battery_level": result.avg_battery,
+                        "status_distribution_count": len(result.by_status),
+                    },
+                    "performance": {
+                        "execution_time_ms": elapsed_ms,
                     },
                 }
             )
@@ -66,8 +73,12 @@ async def get_stats(response: Response) -> StatsOut:
         return result
         
     except Exception as e:
-        logger.error(f"Error computing statistics: {e}", exc_info=True)
+        # Enregistrement détaillé de l'erreur avec contexte complet
+        logger.error(
+            f"Erreur lors du calcul des statistiques agrégées de télémétrie: {e}",
+            exc_info=True
+        )
         raise HTTPException(
             status_code=500,
-            detail="Failed to compute statistics"
+            detail="Impossible de calculer les statistiques du système"
         )

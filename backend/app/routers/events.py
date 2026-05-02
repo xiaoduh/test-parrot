@@ -1,8 +1,9 @@
 """
-Events router module.
+Module de gestion des événements de télémétrie.
 
-Handles all HTTP endpoints related to event search and filtering.
-Provides comprehensive logging and performance metrics for API calls.
+Ce module expose les endpoints de récupération et de filtrage des événements
+enregistrés par le système de télémétrie, avec support pour la pagination,
+le tri et le filtrage avancé.
 """
 
 import json
@@ -15,13 +16,13 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from app.models.event import EventListResponse
 from app.services import event_service
 
-# Module logger
+# Configuration du logger pour le module
 logger = logging.getLogger("telemetry.events")
 
-# Router setup
+# Configuration du routeur FastAPI
 router = APIRouter(prefix="/api", tags=["events"])
 
-# Constants for pagination
+# Constantes de pagination et de validation
 MIN_LIMIT = 1
 MAX_LIMIT = 100
 DEFAULT_LIMIT = 20
@@ -33,42 +34,46 @@ DEFAULT_SORT = "desc"
 async def search_events(
     response: Response,
     device: Annotated[
-        Optional[str], Query(description="Filter by device name")
+        Optional[str], Query(description="Identifiant ou nom du dispositif pour filtrer les résultats")
     ] = None,
     status: Annotated[
-        Optional[str], Query(description="Filter by status")
+        Optional[str], Query(description="Statut de l'événement pour le filtrage")
     ] = None,
     limit: Annotated[
-        int, Query(ge=MIN_LIMIT, le=MAX_LIMIT, description="Max results per page")
+        int, Query(ge=MIN_LIMIT, le=MAX_LIMIT, description="Nombre maximal de résultats par page")
     ] = DEFAULT_LIMIT,
     offset: Annotated[
-        int, Query(ge=0, description="Pagination offset")
+        int, Query(ge=0, description="Décalage pour la pagination des résultats")
     ] = DEFAULT_OFFSET,
     sort: Annotated[
-        Literal["asc", "desc"], Query(description="Sort order by timestamp")
+        Literal["asc", "desc"], Query(description="Ordre de tri par horodatage")
     ] = DEFAULT_SORT,
 ) -> EventListResponse:
     """
-    Search for events with optional filtering and pagination.
+    Endpoint de recherche et récupération des événements de télémétrie.
+    
+    Permet la récupération des événements avec support complet de la pagination,
+    du filtrage par dispositif et statut, ainsi que du tri chronologique.
     
     Args:
-        response: Response object to set headers
-        device: Optional device name filter
-        status: Optional status filter
-        limit: Number of results per page (1-100)
-        offset: Number of results to skip
-        sort: Sort order by timestamp (asc or desc)
+        response: Objet de réponse FastAPI pour ajouter les en-têtes personnalisés
+        device: Filtre optionnel par identifiant de dispositif
+        status: Filtre optionnel par statut de l'événement
+        limit: Nombre maximal de résultats (entre {MIN_LIMIT} et {MAX_LIMIT})
+        offset: Décalage pour la pagination (défaut: {DEFAULT_OFFSET})
+        sort: Ordre de tri chronologique ascendant ou descendant
         
     Returns:
-        EventListResponse containing filtered events and metadata
+        EventListResponse: Liste paginée des événements correspondant aux critères
         
     Raises:
-        HTTPException: If service encounters an error
+        HTTPException: En cas d'erreur lors du traitement de la requête
     """
     try:
+        # Enregistrement du temps de démarrage pour le calcul de performance
         start_time = time.perf_counter()
         
-        # Call service to retrieve events
+        # Récupération des événements via le service métier
         result = await event_service.search_events(
             device=device,
             status=status,
@@ -77,26 +82,31 @@ async def search_events(
             sort=sort,
         )
         
-        # Calculate elapsed time
+        # Calcul du temps écoulé en millisecondes
         elapsed_ms = round((time.perf_counter() - start_time) * 1000, 2)
         response.headers["X-Response-Time"] = f"{elapsed_ms}ms"
         
-        # Log the request with structured data
+        # Enregistrement structuré des métriques de la requête
         logger.info(
             json.dumps(
                 {
-                    "endpoint": "GET /events",
-                    "params": {
-                        "device": device,
-                        "status": status,
-                        "limit": limit,
-                        "offset": offset,
-                        "sort": sort,
+                    "action": "search_events",
+                    "endpoint": "GET /api/events",
+                    "parameters": {
+                        "device_filter": device,
+                        "status_filter": status,
+                        "page_size": limit,
+                        "page_offset": offset,
+                        "sort_order": sort,
                     },
-                    "results_count": result.total,
-                    "page_count": len(result.items),
-                    "anomaly_count": result.anomaly_count,
-                    "elapsed_ms": elapsed_ms,
+                    "results": {
+                        "total_count": result.total,
+                        "returned_count": len(result.items),
+                        "anomaly_count": result.anomaly_count,
+                    },
+                    "performance": {
+                        "execution_time_ms": elapsed_ms,
+                    },
                 }
             )
         )
@@ -104,8 +114,13 @@ async def search_events(
         return result
         
     except Exception as e:
-        logger.error(f"Error searching events: {e}", exc_info=True)
+        # Enregistrement détaillé de l'erreur avec contexte complet
+        logger.error(
+            f"Erreur lors de la recherche d'événements avec les paramètres "
+            f"device={device}, status={status}, limit={limit}, offset={offset}: {e}",
+            exc_info=True
+        )
         raise HTTPException(
             status_code=500,
-            detail="Failed to search events"
+            detail="Impossible de traiter la requête de recherche d'événements"
         )
