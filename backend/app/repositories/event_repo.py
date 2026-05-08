@@ -4,6 +4,7 @@ from app.database import get_db_path
 
 
 async def fetch_events(
+    event_id: int | None,
     device: str | None,
     status: str | None,
     limit: int,
@@ -19,6 +20,9 @@ async def fetch_events(
     conditions: list[str] = []
     params: list[object] = []
 
+    if event_id is not None:
+        conditions.append("id = ?")
+        params.append(event_id)
     if device:
         conditions.append("device = ?")
         params.append(device)

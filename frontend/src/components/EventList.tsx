@@ -1,3 +1,4 @@
+import { useMemo, useState } from "react";
 import type { EventListResponse } from "../types";
 
 interface Props {
@@ -46,6 +47,16 @@ export function EventList({
   onSortToggle,
 }: Props) {
   const totalPages = data ? Math.ceil(data.total / data.limit) : 0;
+  const [anomalySort, setAnomalySort] = useState<"asc" | "desc">("desc");
+
+  const sortedItems = useMemo(() => {
+    if (!data) return [];
+    return [...data.items].sort((a, b) => {
+      const aCount = a.is_anomaly ? 1 : 0;
+      const bCount = b.is_anomaly ? 1 : 0;
+      return anomalySort === "asc" ? aCount - bCount : bCount - aCount;
+    });
+  }, [data, anomalySort]);
 
   if (error) {
     return <div className="error-banner">Erreur : {error}</div>;
@@ -77,11 +88,21 @@ export function EventList({
                 Timestamp {sort === "desc" ? "↓" : "↑"}
               </button>
             </th>
+            <th>
+              <button
+                className="sort-btn"
+                onClick={() =>
+                  setAnomalySort(anomalySort === "desc" ? "asc" : "desc")
+                }
+              >
+                Nb anomalies {anomalySort === "desc" ? "↓" : "↑"}
+              </button>
+            </th>
             <th>Anomalie</th>
           </tr>
         </thead>
         <tbody>
-          {data?.items.map((event) => (
+          {sortedItems.map((event) => (
             <tr
               key={event.id}
               className={event.is_anomaly ? "row-anomaly" : ""}
@@ -99,21 +120,15 @@ export function EventList({
                 <BatteryBar value={event.battery} />
               </td>
               <td className="ts">{formatTimestamp(event.timestamp)}</td>
-              <td>
-                {event.is_anomaly && (
-                  <span
-                    className="anomaly-icon"
-                    title={event.anomaly_reason ?? ""}
-                  >
-                    ⚠
-                  </span>
-                )}
+              <td>{event.is_anomaly ? 1 : 0}</td>
+              <td className="anomaly-text">
+                {event.anomaly_reason ? event.anomaly_reason : "-"}
               </td>
             </tr>
           ))}
           {data?.items.length === 0 && !loading && (
             <tr>
-              <td colSpan={6} className="empty-state">
+              <td colSpan={7} className="empty-state">
                 Aucun événement correspondant
               </td>
             </tr>

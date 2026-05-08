@@ -14,6 +14,7 @@ router = APIRouter()
 @router.get("/events", response_model=EventListResponse)
 async def search_events(
     response: Response,
+    id: Annotated[int | None, Query(ge=1, description="Filter by event id")] = None,
     device: Annotated[str | None, Query(description="Filter by device name")] = None,
     status: Annotated[str | None, Query(description="Filter by status")] = None,
     limit: Annotated[int, Query(ge=1, le=100, description="Max results per page")] = 20,
@@ -23,6 +24,7 @@ async def search_events(
     start = time.perf_counter()
 
     result = await event_service.search_events(
+        event_id=id,
         device=device,
         status=status,
         limit=limit,
@@ -40,6 +42,7 @@ async def search_events(
                 "params": {
                     "device": device,
                     "status": status,
+                    "id": id,
                     "limit": limit,
                     "offset": offset,
                     "sort": sort,
