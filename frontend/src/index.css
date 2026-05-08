@@ -155,6 +155,10 @@ tr:not(.row-anomaly):hover td { background: var(--surface-2); }
 /* ── Anomaly ── */
 .anomaly-badge { background: rgba(239,68,68,0.15); color: var(--red); padding: 2px 8px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; }
 .anomaly-icon { font-size: 1rem; cursor: help; }
+.anomaly-text {
+  white-space: pre-line;
+  max-width: 360px;
+}
 
 /* ── Pagination ── */
 .pagination { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 12px; border-top: 1px solid var(--border); font-size: 0.85rem; color: var(--text-muted); }
