@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import init_db
 from app.routers import events, stats
+from starlette_exporter import PrometheusMiddleware, handle_metrics
+
 
 LOGGING_CONFIG = {
     "version": 1,
@@ -50,6 +52,9 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+app.add_middleware(PrometheusMiddleware)
+app.add_route("/metrics", handle_metrics)
 
 app.add_middleware(
     CORSMiddleware,

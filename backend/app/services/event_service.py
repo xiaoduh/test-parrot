@@ -7,6 +7,7 @@ MAX_LIMIT = 100
 
 
 async def search_events(
+    event_id: int | None,
     device: str | None,
     status: str | None,
     limit: int,
@@ -22,6 +23,7 @@ async def search_events(
         raise HTTPException(status_code=422, detail="offset must be >= 0")
 
     rows, total = await event_repo.fetch_events(
+        event_id=event_id,
         device=device,
         status=status,
         limit=limit,
