@@ -37,9 +37,11 @@ class EventRawTests(unittest.TestCase):
         self.assertTrue(out.is_anomaly)
         self.assertIsNotNone(out.anomaly_reason)
         assert out.anomaly_reason is not None
-        self.assertIn("battery out of range (-5)", out.anomaly_reason)
-        self.assertIn("unknown status 'unknown'", out.anomaly_reason)
-        self.assertIn("out-of-order timestamp", out.anomaly_reason)
+        self.assertIn("battery is out of range (-5)", out.anomaly_reason)
+        self.assertIn(
+            "status does not match known values: 'unknown'", out.anomaly_reason
+        )
+        self.assertIn("timestamp is out of order", out.anomaly_reason)
 
     def test_naive_timestamp_is_treated_as_utc_for_validation(self) -> None:
         raw = EventRaw.model_validate(
@@ -56,7 +58,7 @@ class EventRawTests(unittest.TestCase):
         self.assertTrue(out.is_anomaly)
         self.assertIsNotNone(out.anomaly_reason)
         assert out.anomaly_reason is not None
-        self.assertIn("out-of-order timestamp", out.anomaly_reason)
+        self.assertIn("timestamp is out of order", out.anomaly_reason)
 
 
 if __name__ == "__main__":
